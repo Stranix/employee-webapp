@@ -223,3 +223,48 @@ test("Администратор назначает пилот и две ком�
   });
   await expect(page.getByText("IRB · BK · 149")).toBeVisible();
 });
+
+test("Поиск по коду ресторана, названию и полному коду", async ({ page }) => {
+  await page.route("https://test.invalid/web/employee/restaurants**", (r) => {
+    const url = new URL(r.request().url());
+    const term = url.searchParams.get("name");
+    const rows = [
+      { Name: "Центр", Code: "42" },
+      { Name: "Зал 0042", Code: "1042" },
+    ];
+    const json = url.pathname.endsWith("/74011111")
+      ? { name: "Полный код" }
+      : term === "0042"
+        ? rows
+        : term === "1234"
+          ? [{ Name: "Север", Code: "1234" }]
+          : term === "Центр"
+            ? [rows[0]]
+            : [];
+    return r.fulfill({
+      json,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "authorization,content-type",
+      },
+    });
+  });
+  await page.goto("/");
+  await page.getByText("Профиль", { exact: true }).click();
+  await page.getByText("Рестораны", { exact: true }).click();
+  for (const [term, expected] of [
+    ["1234", "Север"],
+    [" 0042 ", "Центр"],
+    ["42", "Центр"],
+    ["Центр", "Центр"],
+    ["74011111", "Полный код"],
+    ["9999", "Совпадений нет"],
+  ]) {
+    await page.getByRole("textbox").fill(term);
+    await page.getByRole("button", { name: "Найти" }).click();
+    await expect(
+      page.getByText(expected, { exact: false }).first(),
+    ).toBeVisible();
+    await expect(page.getByText(/Зал 0042/)).toHaveCount(0);
+  }
+});

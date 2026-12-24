@@ -154,7 +154,15 @@ async function lookup() {
     const term = encodeURIComponent(search.value.trim());
     if (screen.value === "hardware")
       results.value = await api("/hardware?serial=" + term);
-    else if (/^\d+$/.test(term))
+    else if (/^\d{2,4}$/.test(term)) {
+      const code = term.padStart(4, "0");
+      const rows = await api<Record<string, string>[]>(
+        "/restaurants?name=" + code,
+      );
+      results.value = rows.filter(
+        (row) => row.Code?.trim().padStart(4, "0") === code,
+      );
+    } else if (/^\d+$/.test(term))
       results.value = [await api("/restaurants/" + term)];
     else results.value = await api("/restaurants?name=" + term);
     if (!results.value.length) message.value = "Совпадений нет";
@@ -367,7 +375,7 @@ onMounted(async () => {
             >{{
               screen === "hardware"
                 ? "Серийный номер"
-                : "Название или полный код"
+                : "Название, код ресторана или полный код"
             }}<input required v-model="search" maxlength="100" /></label
           ><button class="primary"><Search />Найти</button>
         </form>
