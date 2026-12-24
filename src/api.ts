@@ -54,8 +54,50 @@ type WebApp = {
   disableClosingConfirmation?(): void;
   BackButton?: { show(): void; hide(): void; onClick(cb: () => void): void };
 };
-export const tg = (window as Window & { Telegram?: { WebApp: WebApp } })
-  .Telegram?.WebApp;
+export let tg: WebApp | undefined;
+
+export async function initializeTelegram() {
+  let timer: number | undefined;
+  try {
+    await Promise.race([
+      import("@twa-dev/sdk"),
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(Error()), 15000);
+      }),
+    ]);
+    tg = (window as Window & { Telegram?: { WebApp?: WebApp } }).Telegram
+      ?.WebApp;
+    if (!tg) throw Error();
+    tg.ready();
+    tg.expand();
+    return tg;
+  } catch {
+    throw Error(
+      "Не удалось загрузить или запустить модуль Telegram. Проверьте соединение и откройте приложение заново через /app.",
+    );
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+const expired = "Сеанс завершён. Откройте приложение через бота заново.";
+function loginError(path: string, status: number) {
+  if (status >= 200 && status < 300)
+    return "Некорректный ответ сервера при входе. Обратитесь к администратору.";
+  if (status === 403)
+    return "Доступ к приложению закрыт. Уточните у администратора, включены ли вы в пилот.";
+  if (status === 401)
+    return path === "/session"
+      ? "Сервер отклонил данные запуска Telegram. Закройте окно и получите новую кнопку через /app."
+      : "Не удалось подтвердить профиль сотрудника. Откройте /app заново или проверьте привязку Telegram в ITSM.";
+  if (status === 503 && path === "/session")
+    return "Сервис авторизации временно недоступен. Попробуйте войти позже через /app.";
+  return (
+    "Ошибка сервера при входе (HTTP " +
+    status +
+    "). Попробуйте позже или сообщите администратору."
+  );
+}
 const base = import.meta.env.VITE_API_BASE?.replace(/\/$/, "");
 let token = "";
 let revoked = false;
@@ -64,15 +106,15 @@ export async function api<T = unknown>(
   data?: object,
   progress?: (value: number) => void,
 ): Promise<T> {
-  if (revoked)
-    throw Error("Сеанс завершён. Откройте приложение через бота заново.");
+  if (revoked) throw Error(expired);
   if (!base || !/^https:\/\/[^/]+\/web\/employee$/.test(base))
     throw Error("Не настроен HTTPS-адрес API");
+  const signingIn = path === "/session" || path === "/me";
   return new Promise((resolve, reject) => {
     const req = new XMLHttpRequest();
     req.open(data ? "POST" : "GET", base + path);
     req.responseType = "json";
-    req.timeout = data instanceof FormData ? 180000 : 45000;
+    req.timeout = signingIn ? 15000 : data instanceof FormData ? 180000 : 45000;
     if (token) req.setRequestHeader("Authorization", "Bearer " + token);
     if (data && !(data instanceof FormData))
       req.setRequestHeader("Content-Type", "application/json");
@@ -82,6 +124,7 @@ export async function api<T = unknown>(
           progress(Math.round((e.loaded * 100) / e.total));
       };
     req.onload = () => {
+      if (revoked) return reject(Error(expired));
       if (
         req.status === 401 ||
         (req.status === 403 &&
@@ -90,45 +133,50 @@ export async function api<T = unknown>(
         token = "";
         revoked = true;
         window.dispatchEvent(new Event("session-revoked"));
+        if (!signingIn) return reject(Error(expired));
       }
-      if (revoked)
-        return reject(
-          Error("Сеанс завершён. Откройте приложение через бота заново."),
-        );
       if (req.status >= 200 && req.status < 300 && req.response !== null)
-        resolve(req.response);
-      else
-        reject(
-          Error(
-            req.status === 401
-              ? "Сеанс завершён. Откройте приложение через бота заново."
-              : req.status === 404
-                ? "Ничего не найдено"
-                : typeof req.response?.detail === "string"
-                  ? req.response.detail
-                  : "Операция не подтверждена. Проверьте данные в ITSM.",
-          ),
-        );
-    };
-    req.onerror = req.ontimeout = () =>
-      reject(
+        return resolve(req.response);
+      if (signingIn) return reject(Error(loginError(path, req.status)));
+      return reject(
         Error(
-          "Нет ответа сервера. Проверьте состояние операции перед повтором.",
+          req.status === 404
+            ? "Ничего не найдено"
+            : typeof req.response?.detail === "string"
+              ? req.response.detail
+              : "Операция не подтверждена. Проверьте данные в ITSM.",
         ),
       );
+    };
+    const hint = signingIn
+      ? "Проверьте интернет и настройки VPN или прокси. Откройте приложение заново через /app."
+      : "Проверьте состояние операции перед повтором.";
+    req.onerror = () =>
+      reject(Error("Не удалось связаться с сервером API. " + hint));
+    req.ontimeout = () =>
+      reject(Error("Сервер API не ответил вовремя. " + hint));
     req.send(
       data instanceof FormData ? data : data ? JSON.stringify(data) : null,
     );
   });
 }
 export async function login() {
-  if (!tg?.initData)
+  if (!tg?.initData?.trim())
     throw Error(
-      "Откройте приложение в личном чате с ботом сотрудников через /app.",
+      "Telegram не передал данные для входа. Откройте приложение в личном чате с ботом сотрудников через /app.",
     );
-  token = (await api<{ token: string }>("/session", { init_data: tg.initData }))
-    .token;
-  return api<Profile>("/me");
+  const session = await api<{ token: string }>("/session", {
+    init_data: tg.initData,
+  });
+  if (!session?.token || typeof session.token !== "string")
+    throw Error("Сервер не вернул токен сеанса. Обратитесь к администратору.");
+  token = session.token;
+  const profile = await api<Profile>("/me");
+  if (typeof profile?.name !== "string" || !Array.isArray(profile.teams))
+    throw Error(
+      "Сервер не вернул профиль сотрудника. Обратитесь к администратору.",
+    );
+  return profile;
 }
 export const names: Record<string, string> = {
   comment: "Добавить комментарий",
