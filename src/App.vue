@@ -319,8 +319,16 @@ onMounted(async () => {
           @files="start('files')"
         />
       </template>
-      <Staff v-else-if="screen === 'staff' && profile.admin" ref="staff" />
-      <Help v-else-if="screen === 'help'" :admin="profile.admin" />
+      <Staff
+        v-else-if="screen === 'staff' && profile.admin"
+        ref="staff"
+        :roles-enabled="!!profile.admin_teams"
+      />
+      <Help
+        v-else-if="screen === 'help'"
+        :admin="profile.admin"
+        :admin-teams="profile.admin_teams"
+      />
       <template v-else-if="screen === 'acts'">
         <h1>Акты по заявкам</h1>
         <p v-if="!busy && !error && !list.length">Нет назначенных заявок</p>

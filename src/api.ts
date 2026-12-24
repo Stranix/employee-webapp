@@ -22,6 +22,7 @@ export interface Profile {
   position: string;
   teams: string[];
   admin: boolean;
+  admin_teams?: string[];
   codes: Record<string, string>;
 }
 export interface RequestItem {
@@ -30,6 +31,8 @@ export interface RequestItem {
   text: string;
   created: number;
   mine: boolean;
+  status?: "pending" | "in_work";
+  started?: number | null;
   engineer: string;
   performer: string;
   actions: string[];
