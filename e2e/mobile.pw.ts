@@ -61,6 +61,8 @@ test.beforeEach(async ({ page }) => {
 });
 test("Список и завершение на телефоне", async ({ page }) => {
   await page.goto("/");
+  await expect(page).toHaveTitle("UCS-Service · Сотрудники");
+  await expect(page.getByRole("banner")).toHaveText("Сотрудники");
   await expect(page.getByText(ticket.title)).toBeVisible();
   await page.screenshot({ path: "test-results/list.png" });
   await page.getByText(ticket.title).click();
@@ -171,7 +173,7 @@ test("Администрирование скрыто", async ({ page }) => {
   await expect(page.getByText("Нет обращений")).toBeVisible();
   await expect(page.getByText("Управление")).toHaveCount(0);
   await page.getByText("Профиль", { exact: true }).click();
-  await expect(page.getByText("Сотрудники")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Сотрудники" })).toHaveCount(0);
 });
 
 test("Администратор назначает пилот и две команды", async ({ page }) => {
@@ -208,7 +210,7 @@ test("Администратор назначает пилот и две ком�
   });
   await page.goto("/");
   await page.getByText("Профиль", { exact: true }).click();
-  await page.getByText("Сотрудники", { exact: true }).click();
+  await page.getByRole("button", { name: "Сотрудники" }).click();
   await page.getByPlaceholder("ФИО или Telegram ID").fill("149");
   await page.getByRole("button", { name: /Сотрудник 49/ }).click();
   for (const label of ["Участник пилота", "IRB", "BK"])

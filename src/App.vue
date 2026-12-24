@@ -204,7 +204,7 @@ onMounted(async () => {
       <strong>{{
         current && ["ticket", "form"].includes(screen)
           ? "№ " + current.number
-          : "Сотрудникам"
+          : "Сотрудники"
       }}</strong>
     </div>
   </header>
