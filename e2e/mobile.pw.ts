@@ -170,4 +170,56 @@ test("Администрирование скрыто", async ({ page }) => {
   await page.getByText("Помощь", { exact: true }).click();
   await expect(page.getByText("Нет обращений")).toBeVisible();
   await expect(page.getByText("Управление")).toHaveCount(0);
+  await page.getByText("Профиль", { exact: true }).click();
+  await expect(page.getByText("Сотрудники")).toHaveCount(0);
+});
+
+test("Администратор назначает пилот и две команды", async ({ page }) => {
+  const headers = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "authorization,content-type",
+  };
+  const members = Array.from({ length: 50 }, (_, i) => ({
+    tg: 100 + i,
+    name: "Сотрудник " + i,
+    teams: [],
+    uuid: "employee$" + i,
+    pilot: false,
+    revision: 0,
+    admin: false,
+  }));
+  await page.route("https://test.invalid/web/employee/me", (r) =>
+    r.fulfill({
+      headers,
+      json: { name: "Админ", admin: true, teams: [], codes: {} },
+    }),
+  );
+  await page.route("https://test.invalid/web/employee/staff", (r) =>
+    r.fulfill({ headers, json: { mode: "pilot", members } }),
+  );
+  let saved;
+  await page.route("https://test.invalid/web/employee/staff/149", (r) => {
+    if (r.request().method() === "OPTIONS") return r.fulfill({ headers });
+    saved = r.request().postDataJSON();
+    return r.fulfill({
+      headers,
+      json: { ...members[49], ...saved, revision: 1 },
+    });
+  });
+  await page.goto("/");
+  await page.getByText("Профиль", { exact: true }).click();
+  await page.getByText("Сотрудники", { exact: true }).click();
+  await page.getByPlaceholder("ФИО или Telegram ID").fill("149");
+  await page.getByRole("button", { name: /Сотрудник 49/ }).click();
+  for (const label of ["Участник пилота", "IRB", "BK"])
+    await page.getByLabel(label, { exact: true }).check();
+  await page.getByRole("button", { name: "Сохранить" }).click();
+  await expect(page.getByRole("status")).toContainText("Сохранено");
+  expect(saved).toEqual({
+    uuid: "employee$49",
+    revision: 0,
+    pilot: true,
+    teams: ["irb", "bk"],
+  });
+  await expect(page.getByText("IRB · BK · 149")).toBeVisible();
 });

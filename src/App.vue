@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import {
+  Users,
   ListChecks,
   Headphones,
   UserRound,
@@ -31,6 +32,7 @@ import {
   type Profile,
 } from "./api";
 import ActionForm from "./ActionForm.vue";
+import Staff from "./Staff.vue";
 import Help from "./Help.vue";
 import Documents from "./Documents.vue";
 const profile = ref<Profile>(),
@@ -130,7 +132,9 @@ function start(id: string) {
   move("form");
 }
 const form = ref<{ canLeave: () => boolean }>();
+const staff = ref<InstanceType<typeof Staff>>();
 function back() {
+  if (staff.value?.close()) return;
   if (busy.value || form.value?.canLeave() === false) return;
   if (screen.value === "form" && current.value) {
     const number = current.value.number;
@@ -139,7 +143,9 @@ function back() {
   } else if (screen.value === "ticket") void load(origin.value);
   else
     void load(
-      ["hardware", "restaurants"].includes(screen.value) ? "more" : "list",
+      ["hardware", "restaurants", "staff"].includes(screen.value)
+        ? "more"
+        : "list",
     );
 }
 async function lookup() {
@@ -305,6 +311,7 @@ onMounted(async () => {
           @files="start('files')"
         />
       </template>
+      <Staff v-else-if="screen === 'staff' && profile.admin" ref="staff" />
       <Help v-else-if="screen === 'help'" :admin="profile.admin" />
       <template v-else-if="screen === 'acts'">
         <h1>Акты по заявкам</h1>
@@ -336,6 +343,14 @@ onMounted(async () => {
           <p>{{ profile.position }}</p>
           <small>{{ profile.teams.join(" · ") }}</small>
         </section>
+        <template v-if="profile.admin">
+          <h2>Администрирование</h2>
+          <section class="panel rows">
+            <button @click="move('staff')">
+              <Users />Сотрудники<ChevronRight class="right" />
+            </button>
+          </section>
+        </template>
         <h2>Справочники</h2>
         <section class="panel rows">
           <button @click="move('hardware')">
