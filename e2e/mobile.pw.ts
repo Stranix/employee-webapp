@@ -193,7 +193,13 @@ test("Администратор назначает пилот и две ком�
   await page.route("https://test.invalid/web/employee/me", (r) =>
     r.fulfill({
       headers,
-      json: { name: "Админ", admin: true, teams: [], codes: {} },
+      json: {
+        name: "Админ",
+        admin: true,
+        admin_teams: [],
+        teams: [],
+        codes: {},
+      },
     }),
   );
   await page.route("https://test.invalid/web/employee/staff", (r) =>
@@ -213,8 +219,9 @@ test("Администратор назначает пилот и две ком�
   await page.getByRole("button", { name: "Сотрудники" }).click();
   await page.getByPlaceholder("ФИО или Telegram ID").fill("149");
   await page.getByRole("button", { name: /Сотрудник 49/ }).click();
-  for (const label of ["Участник пилота", "IRB", "BK"])
-    await page.getByLabel(label, { exact: true }).check();
+  await page.getByLabel("Участник пилота").check();
+  await page.getByLabel("IRB", { exact: true }).selectOption("admin");
+  await page.getByLabel("BK", { exact: true }).selectOption("member");
   await page.getByRole("button", { name: "Сохранить" }).click();
   await expect(page.getByRole("status")).toContainText("Сохранено");
   expect(saved).toEqual({
@@ -222,8 +229,9 @@ test("Администратор назначает пилот и две ком�
     revision: 0,
     pilot: true,
     teams: ["irb", "bk"],
+    admin_teams: ["irb"],
   });
-  await expect(page.getByText("IRB · BK · 149")).toBeVisible();
+  await expect(page.getByText("IRB (админ) · BK · 149")).toBeVisible();
 });
 
 test("Поиск по коду ресторана, названию и полному коду", async ({ page }) => {
@@ -269,4 +277,153 @@ test("Поиск по коду ресторана, названию и полн�
     ).toBeVisible();
     await expect(page.getByText(/Зал 0042/)).toHaveCount(0);
   }
+});
+
+test("Администратор IRB видит работу команды и отдельно свои обращения", async ({
+  page,
+}) => {
+  const headers = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "authorization,content-type",
+  };
+  const start = Math.floor(Date.now() / 1000) - 900;
+  const common = {
+    created: start - 120,
+    started: start,
+    engineer: "Заявитель",
+    mine: false,
+    status: "in_work",
+  };
+  const items = [
+    {
+      ...common,
+      number: 59871,
+      team: "irb",
+      text: "Не печатается чек",
+      performer: "Инженер 1",
+      actions: ["manual", "resend", "drop"],
+    },
+    {
+      ...common,
+      number: 59872,
+      team: "bk",
+      text: "Проверить терминал",
+      performer: "Инженер 2",
+      actions: ["close"],
+    },
+    {
+      ...common,
+      number: 59873,
+      team: "bk",
+      text: "Замена ленты",
+      performer: "",
+      started: null,
+      status: "pending",
+      actions: ["take"],
+    },
+  ];
+  await page.route("https://test.invalid/web/employee/me", (r) =>
+    r.fulfill({
+      headers,
+      json: {
+        name: "Сотрудник",
+        admin: false,
+        admin_teams: ["irb"],
+        teams: [],
+        codes: {},
+      },
+    }),
+  );
+  await page.route("https://test.invalid/web/employee/help", (r) =>
+    r.fulfill({ headers, json: items }),
+  );
+  await page.route("https://test.invalid/web/employee/stats?*", (r) =>
+    r.fulfill({
+      headers,
+      json: {
+        created: 3,
+        closed: 2,
+        wait: 60,
+        work: 180,
+        teams: { irb: 3 },
+        performers: {},
+        offices: {},
+      },
+    }),
+  );
+  await page.goto("/");
+  await page.getByText("Помощь", { exact: true }).click();
+  const button = (name: RegExp) => page.getByRole("button", { name });
+  await expect(page.getByText("Замена ленты")).toBeVisible();
+  await expect(button(/Управление/)).toBeInViewport({ ratio: 1 });
+  await button(/^В работе/).click();
+  await expect(page.getByText("Не печатается чек")).toBeVisible();
+  await expect(page.getByText("Проверить терминал")).toHaveCount(0);
+  await expect(page.getByText("Оказать помощь")).toHaveCount(0);
+  await page.screenshot({ path: "test-results/team-help.png" });
+  await button(/Лично мои/).click();
+  await expect(page.getByText("Проверить терминал")).toBeVisible();
+  await button(/Управление/).click();
+  await expect(button(/Снять без трудозатрат/)).toBeVisible();
+  await expect(page.getByText("Проверить терминал")).toHaveCount(0);
+  await button(/Статистика/).click();
+  await expect(page.getByText("Создано · 3")).toBeVisible();
+  await expect(page.locator("select option")).toHaveText([
+    "Мои показатели",
+    "Мои команды",
+    "IRB",
+  ]);
+  await page.locator("select").selectOption("irb");
+  const report = page.waitForRequest(
+    (r) => r.method() === "GET" && r.url().includes("team=irb"),
+  );
+  await button(/Показать/).click();
+  await report;
+  await page.getByRole("navigation").getByText("Профиль").click();
+  await expect(button(/^Сотрудники/)).toHaveCount(0);
+});
+
+test("Главный администратор фильтрует работу нескольких команд", async ({
+  page,
+}) => {
+  const headers = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "authorization,content-type",
+  };
+  await page.route("https://test.invalid/web/employee/me", (r) =>
+    r.fulfill({
+      headers,
+      json: {
+        name: "Админ",
+        admin: true,
+        admin_teams: [],
+        teams: [],
+        codes: {},
+      },
+    }),
+  );
+  await page.route("https://test.invalid/web/employee/help", (r) =>
+    r.fulfill({
+      headers,
+      json: ["irb", "bk"].map((team, i) => ({
+        team,
+        number: 55500 + i,
+        text: "Запрос " + team,
+        status: "in_work",
+        created: 120,
+        performer: "Исполнитель",
+        engineer: "Автор",
+        actions: ["resend", "manual", "drop"],
+      })),
+    }),
+  );
+  await page.goto("/");
+  await page.getByText("Помощь", { exact: true }).click();
+  await page.getByRole("button", { name: /^В работе/ }).click();
+  await expect(page.getByText(/Запрос (irb|bk)/)).toHaveCount(2);
+  await page.getByLabel("Команда помощи").selectOption("bk");
+  await expect(page.getByText("Запрос bk")).toBeVisible();
+  await expect(page.getByText("Запрос irb")).toHaveCount(0);
+  await page.getByRole("button", { name: /Лично мои/ }).click();
+  await expect(page.getByText("Нет обращений")).toBeVisible();
 });

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { ChevronRight, RefreshCw, Search } from "lucide-vue-next";
 import { api } from "./api";
 
+const props = defineProps<{ rolesEnabled: boolean }>();
 interface Member {
   tg: number;
   name: string;
@@ -10,6 +11,7 @@ interface Member {
   pilot: boolean;
   admin: boolean;
   teams: string[];
+  admin_teams?: string[];
   revision: number;
 }
 const teams = ["unirest", "irb", "bk"];
@@ -58,9 +60,37 @@ async function refresh() {
   }
 }
 function select(m: Member) {
-  draft.value = { ...m, teams: [...m.teams] };
+  draft.value = {
+    ...m,
+    teams: [...m.teams],
+    admin_teams: [...(m.admin_teams || [])],
+  };
   error.value = notice.value = "";
   window.scrollTo(0, 0);
+}
+function role(m: Member, team: string) {
+  if (m.admin_teams?.includes(team)) return "admin";
+  return m.teams.includes(team) ? "member" : "none";
+}
+function setRole(team: string, event: Event) {
+  const m = draft.value;
+  if (!m) return;
+  const value = (event.target as HTMLSelectElement).value;
+  m.teams = teams.filter((t) =>
+    t === team ? value !== "none" : m.teams.includes(t),
+  );
+  m.admin_teams = teams.filter((t) =>
+    t === team ? value === "admin" : m.admin_teams?.includes(t),
+  );
+}
+function membership(m: Member) {
+  return (
+    m.teams
+      .map(
+        (t) => t.toUpperCase() + (m.admin_teams?.includes(t) ? " (админ)" : ""),
+      )
+      .join(" · ") || "Без команды"
+  );
 }
 function close() {
   if (busy.value) return true;
@@ -81,6 +111,7 @@ async function save() {
       revision,
       pilot,
       teams,
+      ...(props.rolesEnabled ? { admin_teams: draft.value.admin_teams } : {}),
     });
     rows.value = rows.value.map((m) => (m.tg === tg ? updated : m));
     draft.value = undefined;
@@ -124,18 +155,25 @@ onMounted(refresh);
     </section>
     <h2>Команды помощи</h2>
     <section class="panel">
-      <label v-for="team in teams" :key="team" class="choice"
-        >{{ team.toUpperCase()
-        }}<input
-          type="checkbox"
-          v-model="draft.teams"
-          :value="team"
-          :disabled="busy"
-      /></label>
+      <template v-if="!draft.admin">
+        <label v-for="team in teams" :key="team" class="choice">
+          {{ team.toUpperCase() }}
+          <select
+            :aria-label="team.toUpperCase()"
+            :value="role(draft, team)"
+            :disabled="busy"
+            @change="setRole(team, $event)"
+          >
+            <option value="none">Нет доступа</option>
+            <option value="member">Сотрудник</option>
+            <option v-if="rolesEnabled" value="admin">Администратор</option>
+          </select>
+        </label>
+      </template>
       <small>{{
         draft.admin
           ? "Администратор видит все очереди."
-          : "Можно выбрать несколько команд. Без команды свободные запросы не видны."
+          : "Сотрудник видит очередь. Администратор команды также управляет запросами и видит статистику своей команды."
       }}</small>
     </section>
     <button class="primary" :disabled="busy">
@@ -175,11 +213,7 @@ onMounted(refresh);
         @click="select(m)"
       >
         <span
-          >{{ m.name
-          }}<small
-            >{{ m.teams.join(" · ").toUpperCase() || "Без команды" }} ·
-            {{ m.tg }}</small
-          ></span
+          >{{ m.name }}<small>{{ membership(m) }} · {{ m.tg }}</small></span
         >
         <span class="tag" v-if="m.admin || (mode === 'pilot' && m.pilot)">{{
           m.admin ? "Админ" : "Пилот"
@@ -201,6 +235,10 @@ onMounted(refresh);
   min-height: 50px;
   border-top: 1px solid var(--line);
   margin: 8px 0;
+}
+.choice select {
+  width: 68%;
+  margin: 0;
 }
 .choice input {
   width: 22px;
