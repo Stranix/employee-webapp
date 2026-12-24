@@ -1,0 +1,103 @@
+import { test, expect } from "@playwright/test";
+const ticket = {
+  number: 48216,
+  title: "Касса не печатает чеки",
+  state: "inprogress",
+  status: "В работе",
+  office: "Тестовый объект",
+  description: "Проверить принтер",
+  owner: "Инженер",
+  sla: "24.12.2026 15:00",
+  external: "24.12.2026 17:00",
+  arrival: "2026-12-24T11:00",
+  departure: "2026-12-24T12:00",
+  report: "Ремонт",
+  actions: [
+    "avr",
+    "defect",
+    "time",
+    "comment",
+    "resolve",
+    "files",
+    "help",
+    "wait",
+  ],
+  defects: [],
+  teams: ["irb"],
+  snapshot: "s",
+};
+test.beforeEach(async ({ page }) => {
+  await page.route("https://telegram.org/**", (r) =>
+    r.fulfill({
+      contentType: "text/javascript",
+      body: 'window.Telegram={WebApp:{initData:"test",ready(){},expand(){},onEvent(){}}}',
+    }),
+  );
+  await page.route("https://test.invalid/**", (r) => {
+    const path = new URL(r.request().url()).pathname.split("/employee")[1];
+    const responses: Record<string, unknown> = {
+      "/session": { token: "demo" },
+      "/me": { name: "Инженер", teams: [], codes: { resolved: "Решено" } },
+      "/tickets": [ticket],
+      "/tickets/48216": ticket,
+      "/tickets/48217": { ...ticket, number: 48217, actions: [] },
+      "/uploads": {
+        done: true,
+        files: [{ name: "act.pdf", status: "uploaded" }],
+      },
+      "/help": [],
+    };
+    return r.fulfill({
+      json:
+        path === "/uploads" && r.request().method() === "GET"
+          ? []
+          : responses[path] || {},
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "authorization,content-type",
+      },
+    });
+  });
+});
+test("Список и завершение на телефоне", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText(ticket.title).click();
+  await expect(page.getByText("Сформировать АВР")).toBeVisible();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(360);
+  await page.getByText("Завершить заявку").click();
+  await page.getByText("Проверить", { exact: true }).click();
+  await page.getByText("Подтвердить решение").click();
+  await expect(page.getByText("Решение передано клиенту.")).toBeVisible();
+});
+test("Чужая карточка только для чтения", async ({ page }) => {
+  await page.goto("/?ticket=48217");
+  await expect(page.getByText("Только просмотр")).toBeVisible();
+  await expect(page.getByText("Сформировать АВР")).toHaveCount(0);
+});
+test("Несколько устройств и пакет", async ({ page }) => {
+  await page.goto("/?ticket=48216");
+  await page.getByText("Акт неисправности").click();
+  await page.getByText("+ Добавить устройство").click();
+  await expect(page.getByText("Устройство 2")).toBeVisible();
+  page.on("dialog", (d) => d.accept());
+  await page.getByText("Назад").click();
+  await page.getByText("Прикрепить документы").click();
+  await page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles({
+      name: "act.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4"),
+    });
+  await page.getByText("Загрузить документы").click();
+  await expect(page.getByText(/Пакет принят/)).toBeVisible();
+});
+test("Администрирование скрыто", async ({ page }) => {
+  await page.goto("/");
+  await page.getByText("Помощь", { exact: true }).click();
+  await expect(page.getByText("Нет обращений")).toBeVisible();
+  await expect(page.getByText("Управление")).toHaveCount(0);
+});
