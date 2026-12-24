@@ -55,11 +55,14 @@ export const tg = (window as Window & { Telegram?: { WebApp: WebApp } })
   .Telegram?.WebApp;
 const base = import.meta.env.VITE_API_BASE?.replace(/\/$/, "");
 let token = "";
+let revoked = false;
 export async function api<T = unknown>(
   path: string,
   data?: object,
   progress?: (value: number) => void,
 ): Promise<T> {
+  if (revoked)
+    throw Error("Сеанс завершён. Откройте приложение через бота заново.");
   if (!base || !/^https:\/\/[^/]+\/web\/employee$/.test(base))
     throw Error("Не настроен HTTPS-адрес API");
   return new Promise((resolve, reject) => {
@@ -76,6 +79,19 @@ export async function api<T = unknown>(
           progress(Math.round((e.loaded * 100) / e.total));
       };
     req.onload = () => {
+      if (
+        req.status === 401 ||
+        (req.status === 403 &&
+          req.getResponseHeader("X-Employee-Session") === "revoked")
+      ) {
+        token = "";
+        revoked = true;
+        window.dispatchEvent(new Event("session-revoked"));
+      }
+      if (revoked)
+        return reject(
+          Error("Сеанс завершён. Откройте приложение через бота заново."),
+        );
       if (req.status >= 200 && req.status < 300 && req.response !== null)
         resolve(req.response);
       else

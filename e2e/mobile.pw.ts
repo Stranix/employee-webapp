@@ -61,8 +61,11 @@ test.beforeEach(async ({ page }) => {
 });
 test("Список и завершение на телефоне", async ({ page }) => {
   await page.goto("/");
+  await expect(page.getByText(ticket.title)).toBeVisible();
+  await page.screenshot({ path: "test-results/list.png" });
   await page.getByText(ticket.title).click();
   await expect(page.getByText("Сформировать АВР")).toBeVisible();
+  await page.screenshot({ path: "test-results/ticket.png", fullPage: true });
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(360);
@@ -70,6 +73,25 @@ test("Список и завершение на телефоне", async ({ page
   await page.getByText("Проверить", { exact: true }).click();
   await page.getByText("Подтвердить решение").click();
   await expect(page.getByText("Решение передано клиенту.")).toBeVisible();
+});
+test("При отзыве доступа экран очищается", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByText(ticket.title)).toBeVisible();
+  await page.route("https://test.invalid/web/employee/tickets", (r) =>
+    r.fulfill({
+      status: 403,
+      json: { detail: "Доступ закрыт" },
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "authorization",
+        "Access-Control-Expose-Headers": "X-Employee-Session",
+        "X-Employee-Session": "revoked",
+      },
+    }),
+  );
+  await page.getByRole("button", { name: "Обновить" }).click();
+  await expect(page.getByText(/Сеанс завершён/)).toBeVisible();
+  await expect(page.getByText(ticket.title)).toHaveCount(0);
 });
 test("Чужая карточка только для чтения", async ({ page }) => {
   await page.goto("/?ticket=48217");
@@ -94,6 +116,54 @@ test("Несколько устройств и пакет", async ({ page }) => 
     });
   await page.getByText("Загрузить документы").click();
   await expect(page.getByText(/Пакет принят/)).toBeVisible();
+});
+test("После обрыва повторяется только недостающий файл", async ({ page }) => {
+  const slots: string[] = [];
+  await page.route(
+    "https://test.invalid/web/employee/uploads/parts/**",
+    (r) => {
+      const request = r.request();
+      const headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "authorization,content-type",
+      };
+      if (request.method() === "GET")
+        return r.fulfill({ headers, json: slots.length ? [0] : [] });
+      const slot = new URL(request.url()).pathname.split("/").pop()!;
+      slots.push(slot);
+      if (slots.length === 2) return r.abort();
+      return r.fulfill({ headers, json: { slot } });
+    },
+  );
+  await page.route("**/uploads/*/confirm", (r) =>
+    r.fulfill({
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "authorization,content-type",
+      },
+      json: { files: [{ name: "a.pdf", status: "uploaded" }], done: true },
+    }),
+  );
+  await page.route(/\/uploads\/[\da-f-]+$/, (r) =>
+    r.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } }),
+  );
+  await page.goto("/?ticket=48216");
+  await page.getByText("Прикрепить документы").click();
+  await page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles(
+      ["a.pdf", "b.pdf"].map((name) => ({
+        name,
+        mimeType: "application/pdf",
+        buffer: Buffer.from("%PDF-1.4"),
+      })),
+    );
+  await page.getByText("Загрузить документы").click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByText("Загрузить документы").click();
+  await expect(page.getByText(/Пакет принят/)).toBeVisible();
+  expect(slots).toEqual(["0", "1", "1"]);
 });
 test("Администрирование скрыто", async ({ page }) => {
   await page.goto("/");

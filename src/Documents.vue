@@ -7,7 +7,7 @@ const mode = ref("file"),
   act = ref(""),
   busy = ref(false),
   error = ref(""),
-  percent = ref(0);
+  progress = ref<number[]>([]);
 const batch = ref<Batch>(),
   files = ref<{ kind: string; file: File; url: string }[]>([]);
 const categories: Record<string, string> = {
@@ -45,7 +45,12 @@ function restore(b: Batch) {
 }
 function add(e: Event, kind: string) {
   const input = e.target as HTMLInputElement;
+  error.value = "";
   for (const file of Array.from(input.files || [])) {
+    if (!["image/jpeg", "image/png", "application/pdf"].includes(file.type)) {
+      error.value = "Выберите файл JPG, PNG или PDF";
+      continue;
+    }
     if (
       file.size > 10 * 1024 ** 2 ||
       files.value.length >= 10 ||
@@ -72,6 +77,7 @@ function remove(i: number) {
   URL.revokeObjectURL(files.value[i].url);
   files.value.splice(i, 1);
   id = crypto.randomUUID();
+  progress.value = [];
   error.value = "";
 }
 onBeforeUnmount(() => {
@@ -111,18 +117,40 @@ async function refresh(retry = false) {
 }
 async function submit(number: number) {
   if (busy.value) return;
-  const body = new FormData();
-  body.append("number", String(number));
-  body.append("id", id);
-  if (mode.value === "defect") body.append("act_uuid", act.value);
-  files.value.forEach((f) => {
-    body.append("kinds", f.kind);
-    body.append("files", f.file);
-  });
   busy.value = true;
   error.value = "";
   try {
-    show(await api<Batch>("/uploads", body, (p) => (percent.value = p)));
+    if (files.value.length === 1) {
+      const body = new FormData();
+      body.append("number", String(number));
+      body.append("id", id);
+      if (mode.value === "defect") body.append("act_uuid", act.value);
+      body.append("kinds", files.value[0].kind);
+      body.append("files", files.value[0].file);
+      show(await api<Batch>("/uploads", body, (p) => (progress.value[0] = p)));
+    } else {
+      const path = "/uploads/parts/" + id;
+      const received = await api<number[]>(path + "?number=" + number);
+      progress.value = files.value.map((_, i) =>
+        received.includes(i) ? 100 : 0,
+      );
+      for (const [i, f] of files.value.entries()) {
+        if (received.includes(i)) continue;
+        const body = new FormData();
+        body.append("file", f.file);
+        await api(
+          path + "/" + i + "?number=" + number + "&kind=" + f.kind,
+          body,
+          (p) => (progress.value[i] = p),
+        );
+      }
+      show(
+        await api<Batch>("/uploads/" + id + "/confirm", {
+          number,
+          count: files.value.length,
+        }),
+      );
+    }
   } catch (e) {
     try {
       show(await api<Batch>("/uploads/" + id));
@@ -214,8 +242,9 @@ async function submit(number: number) {
               alt="Фото"
             /><a :href="f.url" target="_blank" rel="noopener">{{
               f.file.name
-            }}</a
-            ><button
+            }}</a>
+            <small v-if="busy">{{ progress[i] || 0 }}%</small>
+            <button
               type="button"
               class="bare right"
               @click="remove(i)"
@@ -226,9 +255,7 @@ async function submit(number: number) {
           </div></template
         >
       </section>
-      <p v-if="busy">
-        Передано {{ percent }}%. Не закрывайте окно до подтверждения.
-      </p>
+      <p v-if="busy">Не закрывайте окно до подтверждения приёма пакета.</p>
       <button class="primary" :disabled="!files.some((f) => f.kind === mode)">
         Загрузить документы
       </button>

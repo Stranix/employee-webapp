@@ -222,6 +222,20 @@ small {
 }
 .hero .line {
   color: white;
+  clear: both;
+}
+.printer {
+  float: right;
+  width: min(33%, 104px);
+  margin: -12px -10px 0 6px;
+}
+.action-icon {
+  background: var(--soft);
+  color: var(--blue);
+  padding: 7px;
+  width: 33px;
+  height: 33px;
+  border-radius: 11px;
 }
 .badge {
   font-size: 12px;
@@ -277,7 +291,8 @@ select {
   font-weight: 400;
   display: block;
 }
-.panel :is(input, textarea, select, .picker, button:not(.primary, .bare)) {
+.panel:not(.rows)
+  :is(input, textarea, select, .picker, button:not(.primary, .bare)) {
   background: var(--bg);
 }
 input[type="checkbox"] {

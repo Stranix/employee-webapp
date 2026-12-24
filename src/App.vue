@@ -14,6 +14,12 @@ import {
   Building2,
   Files,
   ArrowUpRight,
+  MessageSquare,
+  PauseCircle,
+  PlayCircle,
+  CircleCheck,
+  LifeBuoy,
+  Paperclip,
 } from "lucide-vue-next";
 import {
   api,
@@ -42,8 +48,20 @@ const search = ref(""),
 const nav = [
   { id: "list", title: "Заявки", icon: ListChecks },
   { id: "help", title: "Помощь", icon: Headphones },
+  { id: "acts", title: "Акты", icon: Files },
   { id: "more", title: "Профиль", icon: UserRound },
 ];
+const icons: Record<string, typeof Files> = {
+  files: Paperclip,
+  help: LifeBuoy,
+  resolve: CircleCheck,
+  comment: MessageSquare,
+  time: Clock3,
+  wait: PauseCircle,
+  resume: PlayCircle,
+  defect: Wrench,
+};
+const origin = ref("list");
 const visible = computed(() =>
   filterTickets(list.value, query.value, state.value),
 );
@@ -92,13 +110,16 @@ function move(id: string) {
 async function load(id: string) {
   if (busy.value) return;
   move(id);
-  if (id === "list")
+  if (id === "list" || id === "acts")
     await run(async () => {
       list.value = await api<Ticket[]>("/tickets");
+      if (!states.value.some(([key]) => key === state.value)) state.value = "";
     });
 }
 function open(n: number, notice = "") {
   return run(async () => {
+    if (screen.value === "acts" || screen.value === "list")
+      origin.value = screen.value;
     current.value = await api<Ticket>("/tickets/" + n);
     move("ticket");
     message.value = notice;
@@ -111,7 +132,11 @@ function start(id: string) {
 const form = ref<{ canLeave: () => boolean }>();
 function back() {
   if (busy.value || form.value?.canLeave() === false) return;
-  if (screen.value === "form" && current.value) void open(current.value.number);
+  if (screen.value === "form" && current.value) {
+    const number = current.value.number;
+    move("ticket");
+    void open(number);
+  } else if (screen.value === "ticket") void load(origin.value);
   else
     void load(
       ["hardware", "restaurants"].includes(screen.value) ? "more" : "list",
@@ -130,6 +155,15 @@ async function lookup() {
   });
 }
 onMounted(async () => {
+  window.addEventListener("session-revoked", () => {
+    profile.value = undefined;
+    current.value = undefined;
+    list.value = [];
+    query.value = "";
+    state.value = "";
+    move("list");
+    error.value = "Сеанс завершён. Откройте приложение через бота заново.";
+  });
   const theme = () =>
     (document.documentElement.dataset.theme = tg?.colorScheme || "light");
   theme();
@@ -221,6 +255,12 @@ onMounted(async () => {
       </template>
       <template v-else-if="screen === 'ticket' && current">
         <div class="hero">
+          <img
+            v-if="/касс|принтер|печат|чек/i.test(current.title)"
+            class="printer"
+            alt=""
+            src="./printer.svg"
+          />
           <span class="badge">{{ current.status }}</span>
           <h1>{{ current.title }}</h1>
           <div class="line">
@@ -248,7 +288,8 @@ onMounted(async () => {
             :key="id"
             @click="start(id)"
           >
-            {{ names[id] }}<ChevronRight />
+            <component :is="icons[id]" class="action-icon" />{{ names[id]
+            }}<ChevronRight class="right" />
           </button>
         </section>
       </template>
@@ -265,6 +306,29 @@ onMounted(async () => {
         />
       </template>
       <Help v-else-if="screen === 'help'" :admin="profile.admin" />
+      <template v-else-if="screen === 'acts'">
+        <h1>Акты по заявкам</h1>
+        <p v-if="!busy && !error && !list.length">Нет назначенных заявок</p>
+        <button
+          class="ticket panel"
+          v-for="t in list"
+          :key="t.number"
+          @click="open(t.number)"
+        >
+          <span class="between"
+            ><small>№ {{ t.number }}</small
+            ><ChevronRight
+          /></span>
+          <strong>{{ t.title }}</strong><span class="line"
+            ><Files />{{
+              t.actions.includes("avr")
+                ? "Сформировать или прикрепить"
+                : "Прикрепить документы"
+            }}</span
+          >
+          <small v-for="d in t.defects" :key="d.id">{{ d.title }}<br /></small>
+        </button>
+      </template>
       <template v-else-if="screen === 'more'">
         <h1>Профиль</h1>
         <section class="panel">
@@ -300,7 +364,7 @@ onMounted(async () => {
       </template>
     </template>
   </main>
-  <nav v-if="profile && ['list', 'help', 'more'].includes(screen)">
+  <nav v-if="profile && ['list', 'help', 'more', 'acts'].includes(screen)">
     <button
       v-for="n in nav"
       :key="n.id"

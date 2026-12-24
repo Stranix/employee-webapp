@@ -63,6 +63,7 @@ async function load(id: string) {
   }
 }
 function select(r: RequestItem, id: string) {
+  minutes.value = 15;
   choice.value = id;
   selected.value = r;
   text.value = "";
@@ -79,7 +80,7 @@ async function send() {
         action: choice.value,
         created: selected.value.created,
         text: text.value,
-        minutes: minutes.value,
+        ...(choice.value === "manual" ? { minutes: minutes.value } : {}),
       },
     );
     notice.value =

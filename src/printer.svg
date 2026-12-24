@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 155" fill="none" aria-hidden="true">
+<defs><pattern id="gridIT" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><path d="M22 0H0V22" stroke="#fff" opacity=".22"/></pattern><linearGradient id="tIT" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#a5ceff"/></linearGradient></defs>
+<path fill="url(#gridIT)" d="M0 0H150V155H0z"/><path d="M10 110l68 35 64-35-65-31z" fill="#062c86" opacity=".45"/>
+<path d="M15 76l61-30 57 29-59 33z" fill="#deefff"/><path d="M15 76l59 30v31l-59-31z" fill="#80b7ff"/><path d="M74 106l59-31v31l-59 31z" fill="#447bcb"/>
+<path d="M15 76l14-24 57 28-12 26z" fill="url(#tIT)"/><path d="M29 52l55-26 49 24-47 30z" fill="#f3faff"/><path d="M86 80l47-30v26l-59 30z" fill="#93bdf2"/>
+<path d="M41 54l42 21 24-14-42-20z" fill="#254781"/><path d="M47 54Q68 41 59 7l42 20q10 33-18 46z" fill="url(#tIT)"/>
+<path d="M67 21l26 13m-26-6 28 14M66 35l18 9" stroke="#699bd6" stroke-width="2.6"/>
+<path d="M24 89l41 20" stroke="#214581" stroke-width="6" stroke-linecap="round"/><circle cx="69" cy="92" r="3" fill="#08b397"/>
+<circle cx="110" cy="108" r="21" fill="#54f1ca"/><path d="M100 108l7 7 13-15" stroke="#075574" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
