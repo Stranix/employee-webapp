@@ -25,6 +25,7 @@ import {
 import {
   api,
   login,
+  initializeTelegram,
   tg,
   filterTickets,
   names,
@@ -178,14 +179,14 @@ onMounted(async () => {
     move("list");
     error.value = "Сеанс завершён. Откройте приложение через бота заново.";
   });
-  const theme = () =>
-    (document.documentElement.dataset.theme = tg?.colorScheme || "light");
-  theme();
-  tg?.onEvent("themeChanged", theme);
-  tg?.ready();
-  tg?.expand();
-  tg?.BackButton?.onClick(back);
   await run(async () => {
+    const telegram = await initializeTelegram();
+    const theme = () =>
+      (document.documentElement.dataset.theme =
+        telegram.colorScheme || "light");
+    theme();
+    telegram.onEvent("themeChanged", theme);
+    telegram.BackButton?.onClick(back);
     profile.value = await login();
   });
   if (!profile.value) return;

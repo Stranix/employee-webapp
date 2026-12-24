@@ -26,13 +26,10 @@ const ticket = {
   teams: ["irb"],
   snapshot: "s",
 };
+const launch =
+  "#tgWebAppVersion=8.0&tgWebAppPlatform=tdesktop&tgWebAppData=query_id%3Ddemo%26auth_date%3D123";
 test.beforeEach(async ({ page }) => {
-  await page.route("https://telegram.org/**", (r) =>
-    r.fulfill({
-      contentType: "text/javascript",
-      body: 'window.Telegram={WebApp:{initData:"test",ready(){},expand(){},onEvent(){}}}',
-    }),
-  );
+  await page.route("https://telegram.org/**", (r) => r.abort());
   await page.route("https://test.invalid/**", (r) => {
     const path = new URL(r.request().url()).pathname.split("/employee")[1];
     const responses: Record<string, unknown> = {
@@ -60,7 +57,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 test("Список и завершение на телефоне", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/" + launch);
   await expect(page).toHaveTitle("UCS-Service · Сотрудники");
   await expect(page.getByRole("banner")).toHaveText("Сотрудники");
   await expect(page.getByText(ticket.title)).toBeVisible();
@@ -77,7 +74,7 @@ test("Список и завершение на телефоне", async ({ page
   await expect(page.getByText("Решение передано клиенту.")).toBeVisible();
 });
 test("При отзыве доступа экран очищается", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/" + launch);
   await expect(page.getByText(ticket.title)).toBeVisible();
   await page.route("https://test.invalid/web/employee/tickets", (r) =>
     r.fulfill({
@@ -96,12 +93,12 @@ test("При отзыве доступа экран очищается", async (
   await expect(page.getByText(ticket.title)).toHaveCount(0);
 });
 test("Чужая карточка только для чтения", async ({ page }) => {
-  await page.goto("/?ticket=48217");
+  await page.goto("/?ticket=48217" + launch);
   await expect(page.getByText("Только просмотр")).toBeVisible();
   await expect(page.getByText("Сформировать АВР")).toHaveCount(0);
 });
 test("Несколько устройств и пакет", async ({ page }) => {
-  await page.goto("/?ticket=48216");
+  await page.goto("/?ticket=48216" + launch);
   await page.getByText("Акт неисправности").click();
   await page.getByText("+ Добавить устройство").click();
   await expect(page.getByText("Устройство 2")).toBeVisible();
@@ -149,7 +146,7 @@ test("После обрыва повторяется только недоста
   await page.route(/\/uploads\/[\da-f-]+$/, (r) =>
     r.fulfill({ status: 404, headers: { "Access-Control-Allow-Origin": "*" } }),
   );
-  await page.goto("/?ticket=48216");
+  await page.goto("/?ticket=48216" + launch);
   await page.getByText("Прикрепить документы").click();
   await page
     .locator("input[type=file]")
@@ -168,7 +165,7 @@ test("После обрыва повторяется только недоста
   expect(slots).toEqual(["0", "1", "1"]);
 });
 test("Администрирование скрыто", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/" + launch);
   await page.getByText("Помощь", { exact: true }).click();
   await expect(page.getByText("Нет обращений")).toBeVisible();
   await expect(page.getByText("Управление")).toHaveCount(0);
@@ -214,7 +211,7 @@ test("Администратор назначает пилот и две ком�
       json: { ...members[49], ...saved, revision: 1 },
     });
   });
-  await page.goto("/");
+  await page.goto("/" + launch);
   await page.getByText("Профиль", { exact: true }).click();
   await page.getByRole("button", { name: "Сотрудники" }).click();
   await page.getByPlaceholder("ФИО или Telegram ID").fill("149");
@@ -259,7 +256,7 @@ test("Поиск по коду ресторана, названию и полн�
       },
     });
   });
-  await page.goto("/");
+  await page.goto("/" + launch);
   await page.getByText("Профиль", { exact: true }).click();
   await page.getByText("Рестораны", { exact: true }).click();
   for (const [term, expected] of [
@@ -351,7 +348,7 @@ test("Администратор IRB видит работу команды и �
       },
     }),
   );
-  await page.goto("/");
+  await page.goto("/" + launch);
   await page.getByText("Помощь", { exact: true }).click();
   const button = (name: RegExp) => page.getByRole("button", { name });
   await expect(page.getByText("Замена ленты")).toBeVisible();
@@ -417,7 +414,7 @@ test("Главный администратор фильтрует работу 
       })),
     }),
   );
-  await page.goto("/");
+  await page.goto("/" + launch);
   await page.getByText("Помощь", { exact: true }).click();
   await page.getByRole("button", { name: /^В работе/ }).click();
   await expect(page.getByText(/Запрос (irb|bk)/)).toHaveCount(2);
@@ -427,3 +424,42 @@ test("Главный администратор фильтрует работу 
   await page.getByRole("button", { name: /Лично мои/ }).click();
   await expect(page.getByText("Нет обращений")).toBeVisible();
 });
+
+test("Без параметров Telegram вход не отправляется", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("/session")) requests.push(r.url());
+  });
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText(
+    "Telegram не передал данные",
+  );
+  expect(requests).toEqual([]);
+});
+
+for (const [status, message] of [
+  [401, "Сервер отклонил данные запуска"],
+  [403, "Доступ к приложению закрыт"],
+  [503, "Сервис авторизации временно недоступен"],
+  [0, "Не удалось связаться с сервером API"],
+] as const) {
+  test("Диагностика входа " + status, async ({ page }) => {
+    await page.route("https://test.invalid/web/employee/session", (r) => {
+      const headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "content-type",
+        "Access-Control-Expose-Headers": "X-Employee-Session",
+      };
+      if (r.request().method() === "OPTIONS") return r.fulfill({ headers });
+      if (!status) return r.abort();
+      return r.fulfill({
+        status,
+        headers: { ...headers, "X-Employee-Session": "revoked" },
+        json: { detail: "private" },
+      });
+    });
+    await page.goto("/" + launch);
+    await expect(page.getByRole("alert")).toContainText(message);
+    await expect(page.getByRole("alert")).not.toContainText("private");
+  });
+}
