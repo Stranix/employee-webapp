@@ -85,7 +85,7 @@ async function submit() {
         ["avr", "defect"].includes(a)
           ? "Запрос принят. Готовый акт придёт в Telegram."
           : a === "resolve"
-            ? "Решение передано клиенту."
+            ? "Заявка решена"
             : "Готово",
       );
   } catch (e) {
