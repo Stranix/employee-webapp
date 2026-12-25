@@ -71,7 +71,7 @@ test("Список и завершение на телефоне", async ({ page
   await page.getByText("Завершить заявку").click();
   await page.getByText("Проверить", { exact: true }).click();
   await page.getByText("Подтвердить решение").click();
-  await expect(page.getByText("Решение передано клиенту.")).toBeVisible();
+  await expect(page.getByText("Заявка решена")).toBeVisible();
 });
 test("При отзыве доступа экран очищается", async ({ page }) => {
   await page.goto("/" + launch);
